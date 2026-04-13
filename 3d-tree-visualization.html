@@ -370,7 +370,7 @@
             }
 
             // 保存计算出的 3D 坐标
-            node.position = new THREE.Vector3(x, y, z);
+            node.position3D = new THREE.Vector3(x, y, z);
             node.level = level;
 
             // 递归处理子节点
@@ -388,7 +388,7 @@
                     const childAngle = angleOffset + angleRatio * angleSpread;
                     
                     // 递归计算子节点位置
-                    calculateLayout(child, level + 1, node.position, childAngle, childSpread);
+                    calculateLayout(child, level + 1, node.position3D, childAngle, childSpread);
                 });
             }
         }
@@ -470,7 +470,7 @@
             group.add(torus);
 
             // 设置节点位置
-            group.position.copy(data.position);
+            group.position.copy(data.position3D);
             
             // 存储原始颜色用于悬停恢复
             group.userData = {
@@ -542,8 +542,8 @@
                 node.children.forEach(child => {
                     // 创建父节点到子节点的连线
                     const connection = createConnection(
-                        node.position.clone().add(new THREE.Vector3(0, -1, 0)),
-                        child.position.clone().add(new THREE.Vector3(0, 1, 0))
+                        node.position3D.clone().add(new THREE.Vector3(0, -1, 0)),
+                        child.position3D.clone().add(new THREE.Vector3(0, 1, 0))
                     );
                     parentGroup.add(connection);
                     
@@ -683,14 +683,16 @@
         // =====================================================================
         function setNodeColor(nodeGroup, baseColor, brightness) {
             const color = new THREE.Color(baseColor);
-            color.multiplyScalar(brightness);
+            const displayColor = color.clone().multiplyScalar(brightness);
             
             nodeGroup.traverse(child => {
                 if (child.isMesh && child.material) {
                     if (child.material.emissive) {
-                        child.material.emissive.copy(color).multiplyScalar(0.15 * brightness);
+                        // 恢复时(emissiveIntensity固定为0.15)，高亮时根据brightness增加
+                        const emissiveIntensity = brightness > 1 ? 0.15 * brightness : 0.15;
+                        child.material.emissive.copy(color).multiplyScalar(emissiveIntensity);
                     }
-                    child.material.color.copy(color);
+                    child.material.color.copy(displayColor);
                 }
             });
         }
@@ -701,7 +703,7 @@
             
             tooltip.innerHTML = `
                 <h3>${data.name}</h3>
-                <div class="position">💼 ${data.position}</div>
+                <div class="position">💼 ${data.position || '未知职位'}</div>
                 <div class="value">📊 影响力指数: ${data.size}</div>
                 <div class="level ${levelClass}">${levelText}</div>
             `;
@@ -748,8 +750,8 @@
             // 测试2: 布局计算测试
             runTest('布局坐标计算正确', () => {
                 calculateLayout(companyData, 0, new THREE.Vector3(0, 0, 0), -Math.PI / 2, 0);
-                return companyData.position && 
-                       companyData.position instanceof THREE.Vector3 &&
+                return companyData.position3D && 
+                       companyData.position3D instanceof THREE.Vector3 &&
                        companyData.level === 0;
             });
 
@@ -983,10 +985,26 @@
             window.addEventListener('click', onClick);
             window.addEventListener('resize', onWindowResize);
             
-            // 测试按钮事件监听
+            // 测试按钮事件监听 - 确保在init完成后才允许运行测试
             const runTestsBtn = document.getElementById('run-tests-btn');
             if (runTestsBtn) {
-                runTestsBtn.addEventListener('click', runAllTests);
+                runTestsBtn.addEventListener('click', () => {
+                    // 检查必要的变量是否已初始化
+                    if (!raycaster || !nodes || nodes.length === 0) {
+                        console.warn('测试无法运行：3D场景尚未完全初始化，请稍后再试');
+                        const container = document.getElementById('test-results');
+                        if (container) {
+                            container.innerHTML = `
+                                <div class="test-item test-fail">
+                                    <span>场景初始化中...</span>
+                                    <span class="test-status">请稍后再试</span>
+                                </div>
+                            `;
+                        }
+                        return;
+                    }
+                    runAllTests();
+                });
             }
 
             // 开始动画循环
@@ -1037,6 +1055,9 @@
         function animate() {
             requestAnimationFrame(animate);
 
+            // 确保scene已初始化
+            if (!scene) return;
+
             // 缓慢旋转粒子背景
             scene.children.forEach(child => {
                 if (child.userData.isParticles) {
@@ -1048,7 +1069,7 @@
             const time = Date.now() * 0.001;
             nodes.forEach((node, index) => {
                 const offset = node.userData.data.level * 0.3 + index * 0.1;
-                node.position.y = node.userData.data.position.y + Math.sin(time + offset) * 0.08;
+                node.position.y = node.userData.data.position3D.y + Math.sin(time + offset) * 0.08;
             });
 
             controls.update();
