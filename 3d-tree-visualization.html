@@ -370,7 +370,7 @@
             }
 
             // 保存计算出的 3D 坐标
-            node.position = new THREE.Vector3(x, y, z);
+            node.coords = new THREE.Vector3(x, y, z);
             node.level = level;
 
             // 递归处理子节点
@@ -388,7 +388,7 @@
                     const childAngle = angleOffset + angleRatio * angleSpread;
                     
                     // 递归计算子节点位置
-                    calculateLayout(child, level + 1, node.position, childAngle, childSpread);
+                    calculateLayout(child, level + 1, node.coords, childAngle, childSpread);
                 });
             }
         }
@@ -470,7 +470,7 @@
             group.add(torus);
 
             // 设置节点位置
-            group.position.copy(data.position);
+            group.position.copy(data.coords);
             
             // 存储原始颜色用于悬停恢复
             group.userData = {
@@ -542,8 +542,8 @@
                 node.children.forEach(child => {
                     // 创建父节点到子节点的连线
                     const connection = createConnection(
-                        node.position.clone().add(new THREE.Vector3(0, -1, 0)),
-                        child.position.clone().add(new THREE.Vector3(0, 1, 0))
+                        node.coords.clone().add(new THREE.Vector3(0, -1, 0)),
+                        child.coords.clone().add(new THREE.Vector3(0, 1, 0))
                     );
                     parentGroup.add(connection);
                     
@@ -683,16 +683,29 @@
         // =====================================================================
         function setNodeColor(nodeGroup, baseColor, brightness) {
             const color = new THREE.Color(baseColor);
-            color.multiplyScalar(brightness);
             
-            nodeGroup.traverse(child => {
-                if (child.isMesh && child.material) {
-                    if (child.material.emissive) {
-                        child.material.emissive.copy(color).multiplyScalar(0.15 * brightness);
+            if (brightness === 1) {
+                nodeGroup.traverse(child => {
+                    if (child.isMesh && child.material) {
+                        child.material.color.copy(color);
+                        if (child.material.emissive) {
+                            child.material.emissive.copy(color);
+                            child.material.emissiveIntensity = 0.15;
+                        }
                     }
-                    child.material.color.copy(color);
-                }
-            });
+                });
+            } else {
+                const brightenedColor = color.clone().multiplyScalar(brightness);
+                nodeGroup.traverse(child => {
+                    if (child.isMesh && child.material) {
+                        child.material.color.copy(brightenedColor);
+                        if (child.material.emissive) {
+                            child.material.emissive.copy(brightenedColor);
+                            child.material.emissiveIntensity = 0.15 * brightness;
+                        }
+                    }
+                });
+            }
         }
 
         function showTooltip(data, x, y) {
@@ -735,6 +748,11 @@
         }
 
         function runAllTests() {
+            if (!raycaster || !nodes || nodes.length === 0) {
+                alert('请等待场景初始化完成后再运行测试');
+                return;
+            }
+            
             testResults = [];
             
             // 测试1: 数据结构和层级测试
@@ -748,8 +766,8 @@
             // 测试2: 布局计算测试
             runTest('布局坐标计算正确', () => {
                 calculateLayout(companyData, 0, new THREE.Vector3(0, 0, 0), -Math.PI / 2, 0);
-                return companyData.position && 
-                       companyData.position instanceof THREE.Vector3 &&
+                return companyData.coords && 
+                       companyData.coords instanceof THREE.Vector3 &&
                        companyData.level === 0;
             });
 
@@ -758,9 +776,9 @@
                 const testData = { 
                     level: 0, 
                     size: 100, 
-                    position: new THREE.Vector3(0, 0, 0),
+                    coords: new THREE.Vector3(0, 0, 0),
                     name: 'Test',
-                    positionTitle: 'Test Position'
+                    position: 'Test Position'
                 };
                 const node = createNode(testData);
                 return node && node.children && node.children.length >= 3;
@@ -773,7 +791,7 @@
                     const testData = { 
                         level: i, 
                         size: 100, 
-                        position: new THREE.Vector3(0, 0, 0)
+                        coords: new THREE.Vector3(0, 0, 0)
                     };
                     const group = new THREE.Group();
                     let color;
@@ -789,8 +807,8 @@
 
             // 测试5: 节点大小映射测试
             runTest('size字段影响节点缩放', () => {
-                const smallData = { level: 0, size: 30, position: new THREE.Vector3() };
-                const largeData = { level: 0, size: 100, position: new THREE.Vector3() };
+                const smallData = { level: 0, size: 30, coords: new THREE.Vector3() };
+                const largeData = { level: 0, size: 100, coords: new THREE.Vector3() };
                 
                 const smallScale = 0.5 + (30 / 100) * 0.8;
                 const largeScale = 0.5 + (100 / 100) * 0.8;
@@ -1035,6 +1053,11 @@
         // 11. 动画循环
         // =====================================================================
         function animate() {
+            if (!scene) {
+                requestAnimationFrame(animate);
+                return;
+            }
+            
             requestAnimationFrame(animate);
 
             // 缓慢旋转粒子背景
@@ -1048,7 +1071,7 @@
             const time = Date.now() * 0.001;
             nodes.forEach((node, index) => {
                 const offset = node.userData.data.level * 0.3 + index * 0.1;
-                node.position.y = node.userData.data.position.y + Math.sin(time + offset) * 0.08;
+                node.position.y = node.userData.data.coords.y + Math.sin(time + offset) * 0.08;
             });
 
             controls.update();
