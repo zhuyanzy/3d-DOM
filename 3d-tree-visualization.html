@@ -369,8 +369,8 @@
                 z = parentPos.z + radius * Math.sin(angleOffset);
             }
 
-            // 保存计算出的 3D 坐标
-            node.position = new THREE.Vector3(x, y, z);
+            // 保存计算出的 3D 坐标 - 使用 pos3d 避免与数据中的 position(职位) 字段冲突
+            node.pos3d = new THREE.Vector3(x, y, z);
             node.level = level;
 
             // 递归处理子节点
@@ -388,7 +388,7 @@
                     const childAngle = angleOffset + angleRatio * angleSpread;
                     
                     // 递归计算子节点位置
-                    calculateLayout(child, level + 1, node.position, childAngle, childSpread);
+                    calculateLayout(child, level + 1, node.pos3d, childAngle, childSpread);
                 });
             }
         }
@@ -469,8 +469,8 @@
             torus.userData.parentNode = group;
             group.add(torus);
 
-            // 设置节点位置
-            group.position.copy(data.position);
+            // 设置节点位置 - 使用 pos3d 避免与数据中的 position(职位) 字段冲突
+            group.position.copy(data.pos3d);
             
             // 存储原始颜色用于悬停恢复
             group.userData = {
@@ -540,10 +540,10 @@
             // 递归创建子节点和连接线
             if (node.children) {
                 node.children.forEach(child => {
-                    // 创建父节点到子节点的连线
+                    // 创建父节点到子节点的连线 - 使用 pos3d 避免与数据中的 position(职位) 字段冲突
                     const connection = createConnection(
-                        node.position.clone().add(new THREE.Vector3(0, -1, 0)),
-                        child.position.clone().add(new THREE.Vector3(0, 1, 0))
+                        node.pos3d.clone().add(new THREE.Vector3(0, -1, 0)),
+                        child.pos3d.clone().add(new THREE.Vector3(0, 1, 0))
                     );
                     parentGroup.add(connection);
                     
@@ -682,15 +682,15 @@
         // 7. 节点颜色和 Tooltip 辅助函数
         // =====================================================================
         function setNodeColor(nodeGroup, baseColor, brightness) {
-            const color = new THREE.Color(baseColor);
-            color.multiplyScalar(brightness);
-            
             nodeGroup.traverse(child => {
                 if (child.isMesh && child.material) {
+                    const originalColor = new THREE.Color(baseColor);
+                    const targetColor = originalColor.clone().multiplyScalar(brightness);
+                    
                     if (child.material.emissive) {
-                        child.material.emissive.copy(color).multiplyScalar(0.15 * brightness);
+                        child.material.emissive.copy(originalColor).multiplyScalar(0.15 * brightness);
                     }
-                    child.material.color.copy(color);
+                    child.material.color.copy(targetColor);
                 }
             });
         }
@@ -722,6 +722,7 @@
         // 严格测试模块
         // =====================================================================
         let testResults = [];
+        let isInitialized = false;
 
         function runTest(name, testFn) {
             try {
@@ -735,6 +736,11 @@
         }
 
         function runAllTests() {
+            if (!isInitialized) {
+                alert('场景正在初始化中，请稍后再运行测试...');
+                return;
+            }
+            
             testResults = [];
             
             // 测试1: 数据结构和层级测试
@@ -748,8 +754,8 @@
             // 测试2: 布局计算测试
             runTest('布局坐标计算正确', () => {
                 calculateLayout(companyData, 0, new THREE.Vector3(0, 0, 0), -Math.PI / 2, 0);
-                return companyData.position && 
-                       companyData.position instanceof THREE.Vector3 &&
+                return companyData.pos3d && 
+                       companyData.pos3d instanceof THREE.Vector3 &&
                        companyData.level === 0;
             });
 
@@ -758,9 +764,9 @@
                 const testData = { 
                     level: 0, 
                     size: 100, 
-                    position: new THREE.Vector3(0, 0, 0),
+                    pos3d: new THREE.Vector3(0, 0, 0),
                     name: 'Test',
-                    positionTitle: 'Test Position'
+                    position: 'Test Position'
                 };
                 const node = createNode(testData);
                 return node && node.children && node.children.length >= 3;
@@ -789,8 +795,8 @@
 
             // 测试5: 节点大小映射测试
             runTest('size字段影响节点缩放', () => {
-                const smallData = { level: 0, size: 30, position: new THREE.Vector3() };
-                const largeData = { level: 0, size: 100, position: new THREE.Vector3() };
+                const smallData = { level: 0, size: 30, pos3d: new THREE.Vector3() };
+                const largeData = { level: 0, size: 100, pos3d: new THREE.Vector3() };
                 
                 const smallScale = 0.5 + (30 / 100) * 0.8;
                 const largeScale = 0.5 + (100 / 100) * 0.8;
@@ -991,6 +997,9 @@
 
             // 开始动画循环
             animate();
+            
+            // 标记初始化完成
+            isInitialized = true;
         }
 
         // =====================================================================
@@ -1037,6 +1046,11 @@
         function animate() {
             requestAnimationFrame(animate);
 
+            // 安全检查：确保所有必要变量已初始化
+            if (!scene || !renderer || !controls || !camera) {
+                return;
+            }
+
             // 缓慢旋转粒子背景
             scene.children.forEach(child => {
                 if (child.userData.isParticles) {
@@ -1044,11 +1058,11 @@
                 }
             });
 
-            // 节点轻微浮动动画
+            // 节点轻微浮动动画 - 使用 pos3d 避免与数据中的 position(职位) 字段冲突
             const time = Date.now() * 0.001;
             nodes.forEach((node, index) => {
                 const offset = node.userData.data.level * 0.3 + index * 0.1;
-                node.position.y = node.userData.data.position.y + Math.sin(time + offset) * 0.08;
+                node.position.y = node.userData.data.pos3d.y + Math.sin(time + offset) * 0.08;
             });
 
             controls.update();
